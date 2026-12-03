@@ -332,10 +332,10 @@ pub async fn preview_link_install(
 
     let compat = if let Some(version_ref) = &resolved_link.version_ref {
         let version = provider.get_version(&project, version_ref).await?;
-        compatibility::evaluate(&instance, &[version])
+        compatibility::evaluate(&instance, project.content_type, &[version])
     } else {
         let versions = provider.list_versions(&project).await?;
-        compatibility::evaluate(&instance, &versions)
+        compatibility::evaluate(&instance, project.content_type, &versions)
     };
 
     let already_installed = instance
@@ -389,10 +389,10 @@ pub async fn confirm_link_install(
 
     let compat = if let Some(version_ref) = &resolved_link.version_ref {
         let version = provider.get_version(&project, version_ref).await?;
-        compatibility::evaluate(&instance, &[version])
+        compatibility::evaluate(&instance, project.content_type, &[version])
     } else {
         let versions = provider.list_versions(&project).await?;
-        compatibility::evaluate(&instance, &versions)
+        compatibility::evaluate(&instance, project.content_type, &versions)
     };
 
     let version = compat

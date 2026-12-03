@@ -181,6 +181,46 @@ pub struct Dependency {
     pub kind: DependencyKind,
 }
 
+/// How finished a provider considers a version. Declaration order is the
+/// preference order (`Release` sorts first), which `compatibility`
+/// relies on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReleaseChannel {
+    #[default]
+    Release,
+    Beta,
+    Alpha,
+}
+
+impl ReleaseChannel {
+    /// Modrinth's `version_type`: "release", "beta" or "alpha".
+    pub fn from_modrinth(raw: &str) -> Self {
+        match raw.to_ascii_lowercase().as_str() {
+            "beta" => ReleaseChannel::Beta,
+            "alpha" => ReleaseChannel::Alpha,
+            _ => ReleaseChannel::Release,
+        }
+    }
+
+    /// CurseForge's `releaseType`: 1 = release, 2 = beta, 3 = alpha.
+    pub fn from_curseforge(raw: u8) -> Self {
+        match raw {
+            2 => ReleaseChannel::Beta,
+            3 => ReleaseChannel::Alpha,
+            _ => ReleaseChannel::Release,
+        }
+    }
+
+    pub fn label(&self) -> &'static str {
+        match self {
+            ReleaseChannel::Release => "release",
+            ReleaseChannel::Beta => "beta",
+            ReleaseChannel::Alpha => "alpha",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectVersion {
@@ -192,6 +232,8 @@ pub struct ProjectVersion {
     pub dependencies: Vec<Dependency>,
     pub files: Vec<ProjectFile>,
     pub date_published: String,
+    #[serde(default)]
+    pub release_type: ReleaseChannel,
 }
 
 impl ProjectVersion {

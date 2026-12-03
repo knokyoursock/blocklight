@@ -5,7 +5,7 @@ use std::sync::RwLock;
 use crate::error::AppError;
 use crate::models::{
     ContentType, Dependency, DependencyKind, FileHashes, Platform, Project, ProjectFile,
-    ProjectVersion,
+    ProjectVersion, ReleaseChannel,
 };
 
 use super::ContentProvider;
@@ -344,6 +344,9 @@ struct RawFile {
     dependencies: Vec<RawFileDependency>,
     #[serde(rename = "fileDate")]
     file_date: String,
+    /// 1 = release, 2 = beta, 3 = alpha.
+    #[serde(rename = "releaseType", default)]
+    release_type: Option<u8>,
 }
 
 impl RawFile {
@@ -377,6 +380,10 @@ impl RawFile {
                 .collect(),
             files: vec![file],
             date_published: self.file_date,
+            release_type: self
+                .release_type
+                .map(ReleaseChannel::from_curseforge)
+                .unwrap_or_default(),
         }
         .with_project_id_fallback(fallback_mod_id)
     }

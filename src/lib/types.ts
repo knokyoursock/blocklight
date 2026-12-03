@@ -98,6 +98,8 @@ export interface ProjectVersion {
   dependencies: Dependency[];
   files: ProjectFile[];
   datePublished: string;
+  /** "release", "beta" or "alpha". Releases are preferred when picking a version. */
+  releaseType: "release" | "beta" | "alpha";
 }
 
 export interface VersionSummary {

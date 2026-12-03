@@ -21,7 +21,7 @@ use crate::dependencies;
 use crate::downloader;
 use crate::error::AppError;
 use crate::history;
-use crate::models::{DependencyKind, Instance, InstalledContent, Loader, Platform};
+use crate::models::{ContentType, DependencyKind, Instance, InstalledContent, Loader, Platform};
 
 pub struct PackMod {
     /// Modrinth project slug.
@@ -107,7 +107,7 @@ pub fn is_present(instance: &Instance, slug: &str) -> bool {
         .any(|name| file_name_matches(&name, slug))
 }
 
-fn file_name_matches(file_name: &str, slug: &str) -> bool {
+pub(crate) fn file_name_matches(file_name: &str, slug: &str) -> bool {
     let lower = file_name.to_ascii_lowercase();
     let Some(stem) = lower.strip_suffix(".jar") else {
         return false;
@@ -244,7 +244,7 @@ async fn install_one(
     let provider = state.providers.for_platform(Platform::Modrinth);
     let project = provider.get_project(slug).await?;
     let versions = provider.list_versions(&project).await?;
-    let compat = compatibility::evaluate(&probe, &versions);
+    let compat = compatibility::evaluate(&probe, ContentType::Mod, &versions);
     let version = compat.selected_version.ok_or(AppError::NoCompatibleVersion)?;
 
     let required: Vec<_> = version

@@ -4,7 +4,7 @@ use serde::Deserialize;
 use crate::error::AppError;
 use crate::models::{
     ContentType, Dependency, DependencyKind, FileHashes, Platform, Project, ProjectFile,
-    ProjectVersion,
+    ProjectVersion, ReleaseChannel,
 };
 
 use super::ContentProvider;
@@ -244,6 +244,9 @@ struct RawVersion {
     dependencies: Vec<RawDependency>,
     files: Vec<RawFile>,
     date_published: String,
+    /// "release", "beta" or "alpha".
+    #[serde(default)]
+    version_type: Option<String>,
 }
 
 impl RawVersion {
@@ -257,6 +260,11 @@ impl RawVersion {
             dependencies: self.dependencies.into_iter().map(RawDependency::into_dependency).collect(),
             files: self.files.into_iter().map(RawFile::into_file).collect(),
             date_published: self.date_published,
+            release_type: self
+                .version_type
+                .as_deref()
+                .map(ReleaseChannel::from_modrinth)
+                .unwrap_or_default(),
         }
     }
 }

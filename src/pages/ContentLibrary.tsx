@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 
 import { listTrendingModrinth, searchContent } from "@/lib/tauri";
@@ -48,6 +48,40 @@ export function ContentLibraryPage({
   const [installTick, setInstallTick] = useState(0);
   const flow = useLinkInstallFlow(instanceId, () => setInstallTick((n) => n + 1));
 
+  // The install preview renders at the very bottom of the page, far from
+  // the "Top ..." cards. So: clicking Install on a card remembers where the
+  // page was scrolled to; the page then scrolls down in a single motion
+  // once the preview has actually rendered (not at "Looking up…", which
+  // would stop and restart when the preview makes the page taller); and
+  // once the install finishes it scrolls back to the remembered spot.
+  const pageRef = useRef<HTMLDivElement>(null);
+  const savedScroll = useRef<number | null>(null);
+  const stageKind = flow.stage.kind;
+
+  useEffect(() => {
+    const scroller = findScroller(pageRef.current);
+    if (!scroller) return;
+    if (stageKind === "preview" || stageKind === "error") {
+      scroller.scrollTo({ top: scroller.scrollHeight, behavior: "smooth" });
+    } else if (stageKind === "installed") {
+      if (savedScroll.current !== null) {
+        scroller.scrollTo({ top: savedScroll.current, behavior: "smooth" });
+      }
+      savedScroll.current = null;
+    } else if (stageKind === "idle") {
+      savedScroll.current = null;
+    }
+  }, [stageKind]);
+
+  function startInstall(projectUrl: string) {
+    // Keep the first position if a preview is already open, so installing
+    // from a second card still returns to where the person started.
+    if (savedScroll.current === null) {
+      savedScroll.current = findScroller(pageRef.current)?.scrollTop ?? null;
+    }
+    void flow.resolve(projectUrl);
+  }
+
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Project[] | null>(null);
   const [searching, setSearching] = useState(false);
@@ -94,7 +128,7 @@ export function ContentLibraryPage({
   }
 
   return (
-    <div className="page">
+    <div className="page" ref={pageRef}>
       <div className="page-header">
         <div>
           <h1 className="page-title">{meta.title}</h1>
@@ -135,7 +169,7 @@ export function ContentLibraryPage({
                 <ProjectCard
                   key={`${project.platform}:${project.id}`}
                   project={project}
-                  onInstall={() => void flow.resolve(project.projectUrl)}
+                  onInstall={() => startInstall(project.projectUrl)}
                 />
               ))}
             </div>
@@ -156,7 +190,7 @@ export function ContentLibraryPage({
                 <ProjectCard
                   key={`${project.platform}:${project.id}`}
                   project={project}
-                  onInstall={() => void flow.resolve(project.projectUrl)}
+                  onInstall={() => startInstall(project.projectUrl)}
                 />
               ))}
             </div>
@@ -244,4 +278,14 @@ function ProjectCard({ project, onInstall }: { project: Project; onInstall: () =
       </div>
     </div>
   );
+}
+
+/** The nearest ancestor that actually scrolls the page (the app shell's
+ *  content area, not the window), falling back to the document. */
+function findScroller(from: HTMLElement | null): HTMLElement | null {
+  for (let el = from?.parentElement ?? null; el; el = el.parentElement) {
+    const overflowY = getComputedStyle(el).overflowY;
+    if (overflowY === "auto" || overflowY === "scroll") return el;
+  }
+  return (document.scrollingElement as HTMLElement | null) ?? null;
 }
