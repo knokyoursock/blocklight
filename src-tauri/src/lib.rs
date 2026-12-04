@@ -8,6 +8,8 @@ mod history;
 mod instances;
 mod launch;
 mod local_content;
+mod modpack;
+mod modpack_export;
 mod models;
 mod msa;
 mod network_monitor;
@@ -68,6 +70,7 @@ pub fn run() {
                 processes: Arc::new(RunningProcesses::new()),
                 mc_session: std::sync::Mutex::new(None),
                 presence,
+                pending_pack: std::sync::Mutex::new(None),
             });
 
             Ok(())
@@ -83,6 +86,9 @@ pub fn run() {
             commands::remove_installed_content,
             commands::add_local_content,
             commands::open_content_folder,
+            commands::pick_modpack,
+            commands::import_modpack,
+            commands::export_modpack,
             commands::get_discord_presence_status,
             commands::set_discord_presence_enabled,
             commands::get_skin_status,

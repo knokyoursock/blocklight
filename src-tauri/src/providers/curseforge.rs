@@ -1,5 +1,6 @@
 use async_trait::async_trait;
 use serde::Deserialize;
+use std::collections::HashMap;
 use std::sync::RwLock;
 
 use crate::error::AppError;
@@ -428,4 +429,157 @@ impl RawFileDependency {
             kind: map_relation_type(self.relation_type),
         }
     }
+}
+
+/// What a modpack import needs to know about one CurseForge file.
+#[derive(Debug, Clone)]
+pub struct PackFileInfo {
+    pub id: u32,
+    pub file_name: String,
+    /// `None` when the author disabled third-party distribution.
+    pub download_url: Option<String>,
+    pub sha1: Option<String>,
+    pub size: u64,
+}
+
+impl CurseForgeProvider {
+    /// Bulk file lookup (`POST /v1/mods/files`) for importing a CurseForge
+    /// modpack manifest. Files CurseForge no longer lists are simply
+    /// absent from the result.
+    pub async fn files_by_ids(&self, file_ids: &[u32]) -> Result<Vec<PackFileInfo>, AppError> {
+        let key = self.require_key()?;
+        let resp = self
+            .client
+            .post(format!("{API_BASE}/mods/files"))
+            .header("x-api-key", &key)
+            .header("Accept", "application/json")
+            .json(&serde_json::json!({ "fileIds": file_ids }))
+            .send()
+            .await?
+            .error_for_status()
+            .map_err(AppError::from)?;
+        let parsed: RawPackFilesResponse = resp.json().await?;
+        Ok(parsed
+            .data
+            .into_iter()
+            .map(|f| PackFileInfo {
+                id: f.id,
+                file_name: f.file_name,
+                download_url: f.download_url,
+                sha1: f.hashes.iter().find(|h| h.algo == 1).map(|h| h.value.clone()),
+                size: f.file_length,
+            })
+            .collect())
+    }
+
+    /// Maps project id -> CurseForge classId (6 mods, 12 resource packs,
+    /// 6552 shaders, ...) with one bulk call (`POST /v1/mods`).
+    pub async fn class_ids_by_project_ids(
+        &self,
+        project_ids: &[u32],
+    ) -> Result<HashMap<u32, u32>, AppError> {
+        let key = self.require_key()?;
+        let resp = self
+            .client
+            .post(format!("{API_BASE}/mods"))
+            .header("x-api-key", &key)
+            .header("Accept", "application/json")
+            .json(&serde_json::json!({ "modIds": project_ids }))
+            .send()
+            .await?
+            .error_for_status()
+            .map_err(AppError::from)?;
+        let parsed: RawClassLookupResponse = resp.json().await?;
+        Ok(parsed
+            .data
+            .into_iter()
+            .filter_map(|m| m.class_id.map(|c| (m.id, c)))
+            .collect())
+    }
+}
+
+impl CurseForgeProvider {
+    /// Identifies files by CurseForge fingerprint (`POST
+    /// /v1/fingerprints/432`, 432 being Minecraft). Returns fingerprint ->
+    /// (project id, file id) for every exact match; the rest are absent.
+    pub async fn files_by_fingerprints(
+        &self,
+        fingerprints: &[u32],
+    ) -> Result<HashMap<u32, (u32, u32)>, AppError> {
+        let key = self.require_key()?;
+        let resp = self
+            .client
+            .post(format!("{API_BASE}/fingerprints/432"))
+            .header("x-api-key", &key)
+            .header("Accept", "application/json")
+            .json(&serde_json::json!({ "fingerprints": fingerprints }))
+            .send()
+            .await?
+            .error_for_status()
+            .map_err(AppError::from)?;
+        let parsed: RawFingerprintResponse = resp.json().await?;
+        Ok(parsed
+            .data
+            .exact_matches
+            .into_iter()
+            .map(|m| (m.file.file_fingerprint, (m.id, m.file.id)))
+            .collect())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct RawFingerprintResponse {
+    data: RawFingerprintData,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawFingerprintData {
+    #[serde(rename = "exactMatches", default)]
+    exact_matches: Vec<RawFingerprintMatch>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawFingerprintMatch {
+    /// The project (mod) id.
+    id: u32,
+    file: RawFingerprintFile,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawFingerprintFile {
+    id: u32,
+    #[serde(rename = "fileFingerprint")]
+    file_fingerprint: u32,
+}
+
+// Deliberately lean structs (not `RawFile`/`RawMod`): one odd entry in a
+// 300-mod pack shouldn't fail the whole import over a field we don't use.
+#[derive(Debug, Deserialize)]
+struct RawPackFilesResponse {
+    data: Vec<RawPackFile>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawPackFile {
+    id: u32,
+    #[serde(rename = "fileName")]
+    file_name: String,
+    #[serde(rename = "downloadUrl", default)]
+    download_url: Option<String>,
+    #[serde(rename = "fileLength", default)]
+    file_length: u64,
+    #[serde(default)]
+    hashes: Vec<RawHash>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawClassLookupResponse {
+    data: Vec<RawClassEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawClassEntry {
+    id: u32,
+    #[serde(rename = "classId", default)]
+    class_id: Option<u32>,
 }

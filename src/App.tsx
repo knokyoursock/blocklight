@@ -10,6 +10,7 @@ import { FirstRunChoice } from "@/components/offline/FirstRunChoice";
 
 import { HomePage } from "@/pages/Home";
 import { ContentLibraryPage } from "@/pages/ContentLibrary";
+import { ModpacksPage } from "@/pages/Modpacks";
 import { SettingsPage } from "@/pages/Settings";
 
 export default function App() {
@@ -77,6 +78,21 @@ export default function App() {
             <Route
               path="/shaders"
               element={<ContentLibraryPage contentType="shader_pack" instanceId={selectedId} />}
+            />
+            <Route
+              path="/modpacks"
+              element={
+                <ModpacksPage
+                  instances={instances}
+                  selected={selected}
+                  selectedId={selectedId}
+                  onSelect={setSelectedId}
+                  onInstanceCreated={async (instance) => {
+                    await refreshInstances();
+                    setSelectedId(instance.id);
+                  }}
+                />
+              }
             />
             <Route
               path="/settings"

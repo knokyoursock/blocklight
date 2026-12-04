@@ -36,6 +36,10 @@ pub struct AppState {
     pub mc_session: std::sync::Mutex<Option<crate::skin_core::McSession>>,
     /// Discord "Playing <instance>" status; see `presence.rs`.
     pub presence: Arc<crate::presence::PresenceManager>,
+    /// The modpack the user picked and is about to confirm; see
+    /// `pick_modpack` / `import_modpack`. Kept here (not round-tripped
+    /// through the webview) so the webview never supplies a file path.
+    pub pending_pack: std::sync::Mutex<Option<crate::modpack::Plan>>,
 }
 
 // ---------------------------------------------------------------------
@@ -69,14 +73,7 @@ pub fn create_instance(
     jvm_args: Option<String>,
 ) -> Result<Instance, AppError> {
     let jvm_args = normalize_jvm_args(jvm_args)?;
-    let parsed_loader = match loader.to_ascii_lowercase().as_str() {
-        "fabric" => Loader::Fabric,
-        "forge" => Loader::Forge,
-        "neoforge" => Loader::NeoForge,
-        "quilt" => Loader::Quilt,
-        "minecraft" => Loader::Minecraft,
-        other => return Err(AppError::Internal(format!("unknown loader: {other}"))),
-    };
+    let parsed_loader = parse_loader_strict(&loader)?;
 
     state.instances.create(
         &name,
@@ -87,6 +84,17 @@ pub fn create_instance(
         memory_mb,
         jvm_args,
     )
+}
+
+fn parse_loader_strict(raw: &str) -> Result<Loader, AppError> {
+    match raw.to_ascii_lowercase().as_str() {
+        "fabric" => Ok(Loader::Fabric),
+        "forge" => Ok(Loader::Forge),
+        "neoforge" => Ok(Loader::NeoForge),
+        "quilt" => Ok(Loader::Quilt),
+        "minecraft" => Ok(Loader::Minecraft),
+        other => Err(AppError::Internal(format!("unknown loader: {other}"))),
+    }
 }
 
 /// Validates custom JVM arguments and normalizes "nothing" to `None`
@@ -289,6 +297,288 @@ pub fn open_content_folder(
     app.opener()
         .open_path(dir.to_string_lossy().to_string(), None::<&str>)
         .map_err(|e| AppError::Internal(format!("couldn't open the folder: {e}")))
+}
+
+// ---------------------------------------------------------------------
+// Modpack import (.mrpack / .zip)
+// ---------------------------------------------------------------------
+
+/// Opens a native file picker for a modpack, inspects the chosen archive
+/// (no network, nothing written) and returns what it is, so the user can
+/// confirm. `None` means the picker was dismissed. The inspected pack is
+/// remembered in app state for `import_modpack`.
+#[tauri::command]
+pub async fn pick_modpack(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<crate::modpack::PackInfo>, AppError> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("Import a modpack")
+        .add_filter("Modpacks (.mrpack, .zip)", &["mrpack", "zip"])
+        .pick_file(move |picked| {
+            let _ = tx.send(picked);
+        });
+
+    let picked = rx
+        .await
+        .map_err(|_| AppError::Internal("the file picker closed unexpectedly".into()))?;
+    let Some(file) = picked else {
+        return Ok(None);
+    };
+    let path = file
+        .into_path()
+        .map_err(|_| AppError::Internal("couldn't read the chosen file's location".into()))?;
+
+    let plan = tokio::task::spawn_blocking(move || crate::modpack::inspect(&path))
+        .await
+        .map_err(|e| AppError::Internal(format!("reading the modpack failed: {e}")))??;
+
+    let info = plan.info.clone();
+    *state.pending_pack.lock().unwrap() = Some(plan);
+    Ok(Some(info))
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportModpackRequest {
+    pub name: String,
+    /// Only used for plain zips, which don't say what they need.
+    pub minecraft_version: Option<String>,
+    pub loader: Option<String>,
+    pub loader_version: Option<String>,
+}
+
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportResult {
+    pub instance: Instance,
+    pub downloaded: usize,
+    pub bundled: usize,
+    pub skipped: Vec<crate::modpack::SkippedFile>,
+    pub warnings: Vec<String>,
+}
+
+/// Creates an instance for the pack chosen with `pick_modpack`, downloads
+/// its files and unpacks its bundled files into it. If anything fails the
+/// half-built instance is removed again, so a failed import leaves nothing
+/// behind. Progress is emitted as `modpack-progress` events.
+#[tauri::command]
+pub async fn import_modpack(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    request: ImportModpackRequest,
+) -> Result<ImportResult, AppError> {
+    use tauri::Emitter;
+
+    let plan = state
+        .pending_pack
+        .lock()
+        .unwrap()
+        .clone()
+        .ok_or_else(|| AppError::Internal("choose a modpack file first".into()))?;
+
+    let (minecraft_version, loader, loader_version) = match plan.info.format {
+        crate::modpack::PackFormat::Plain => {
+            let mc = request
+                .minecraft_version
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .ok_or_else(|| AppError::Internal("choose a Minecraft version for this pack".into()))?
+                .to_string();
+            let loader = parse_loader_strict(request.loader.as_deref().unwrap_or("minecraft"))?;
+            let loader_version = request
+                .loader_version
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty());
+            (mc, loader, loader_version)
+        }
+        _ => (
+            plan.info
+                .minecraft_version
+                .clone()
+                .ok_or_else(|| AppError::Internal("this pack doesn't name a Minecraft version".into()))?,
+            plan.info.loader.unwrap_or(Loader::Minecraft),
+            plan.info.loader_version.clone(),
+        ),
+    };
+
+    let needs_network = plan.info.download_count > 0;
+    if needs_network && !state.network.is_online() {
+        return Err(AppError::Offline);
+    }
+    if plan.info.needs_curseforge_key && !state.providers.has_curseforge_api_key() {
+        return Err(AppError::MissingCurseForgeKey);
+    }
+
+    let java = if state.network.is_online() {
+        launch::manifest::recommended_java(&state.http, &minecraft_version)
+            .await
+            .ok()
+            .flatten()
+    } else {
+        None
+    };
+
+    let name = if request.name.trim().is_empty() {
+        plan.info.name.clone()
+    } else {
+        request.name.clone()
+    };
+    let instance = state
+        .instances
+        .create(&name, &minecraft_version, loader, loader_version, java, None, None)?;
+
+    let emitter = app.clone();
+    let progress = move |p: crate::modpack::Progress| {
+        let _ = emitter.emit("modpack-progress", p);
+    };
+    let report = match crate::modpack::install(
+        &state.http,
+        &state.providers,
+        &plan,
+        std::path::Path::new(&instance.instance_dir),
+        &progress,
+    )
+    .await
+    {
+        Ok(report) => report,
+        Err(err) => {
+            discard_new_instance(&state, &instance);
+            return Err(err);
+        }
+    };
+
+    *state.pending_pack.lock().unwrap() = None;
+
+    let mut warnings = plan.info.warnings.clone();
+    if loader == Loader::Forge {
+        warnings.push(
+            "Blocklight can't launch Forge instances yet. The pack is imported, but it needs a \
+             NeoForge, Fabric or Quilt pack to play."
+                .to_string(),
+        );
+    }
+
+    Ok(ImportResult {
+        instance: state.instances.get(&instance.id)?,
+        downloaded: report.downloaded,
+        bundled: report.bundled,
+        skipped: report.skipped,
+        warnings,
+    })
+}
+
+/// Undoes `InstanceStore::create` for an import that failed: drops the
+/// instance and deletes its folder (through the same inside-the-
+/// instances-folder guard `remove_instance` uses). Best effort.
+fn discard_new_instance(state: &AppState, instance: &Instance) {
+    let _ = state.instances.remove(&instance.id);
+    if let Ok(root) = crate::db::app_data_dir().map(|d| d.join("instances")) {
+        if let Ok(Some(dir)) =
+            instances::deletable_instance_dir(&PathBuf::from(&instance.instance_dir), &root)
+        {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+}
+
+/// Exports an instance as a modpack. Opens a native "save as" dialog
+/// (the webview never supplies the destination path), then packages the
+/// instance. Resolves `None` if the dialog was dismissed. Progress is
+/// emitted as `modpack-export-progress` events.
+#[tauri::command]
+pub async fn export_modpack(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    instance_id: String,
+    options: crate::modpack_export::ExportOptions,
+) -> Result<Option<crate::modpack_export::ExportResult>, AppError> {
+    use crate::modpack_export::ExportFormat;
+    use tauri::Emitter;
+    use tauri_plugin_dialog::DialogExt;
+
+    let instance = state.instances.get(&instance_id)?;
+    let name = options.name.trim().to_string();
+    if name.is_empty() {
+        return Err(AppError::Internal("give the pack a name".into()));
+    }
+    let version = options.version.trim().to_string();
+    if version.is_empty() {
+        return Err(AppError::Internal("give the pack a version".into()));
+    }
+
+    let format = options.format;
+    if format.needs_network() && !state.network.is_online() {
+        return Err(AppError::Offline);
+    }
+    if format == ExportFormat::CurseForge && !state.providers.has_curseforge_api_key() {
+        return Err(AppError::MissingCurseForgeKey);
+    }
+
+    let loader_version = options
+        .loader_version
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(str::to_string)
+        .or_else(|| instance.loader_version.clone());
+    let meta = crate::modpack_export::PackMeta {
+        name: name.clone(),
+        version: version.clone(),
+        minecraft_version: instance.minecraft_version.clone(),
+        loader: instance.loader,
+        loader_version,
+    };
+
+    let file_stem: String = format!("{name}-{version}")
+        .chars()
+        .map(|c| if c.is_alphanumeric() || matches!(c, '-' | '_' | '.') { c } else { '-' })
+        .collect();
+    let extension = format.extension();
+
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("Export modpack")
+        .set_file_name(format!("{file_stem}.{extension}"))
+        .add_filter(format.label(), &[extension])
+        .save_file(move |picked| {
+            let _ = tx.send(picked);
+        });
+    let picked = rx
+        .await
+        .map_err(|_| AppError::Internal("the file picker closed unexpectedly".into()))?;
+    let Some(file) = picked else {
+        return Ok(None);
+    };
+    let mut dest = file
+        .into_path()
+        .map_err(|_| AppError::Internal("couldn't read the chosen file's location".into()))?;
+    if dest.extension().map_or(true, |e| !e.eq_ignore_ascii_case(extension)) {
+        let mut os = dest.into_os_string();
+        os.push(format!(".{extension}"));
+        dest = PathBuf::from(os);
+    }
+
+    let emitter = app.clone();
+    let progress = move |p: crate::modpack::Progress| {
+        let _ = emitter.emit("modpack-export-progress", p);
+    };
+    let result = crate::modpack_export::export(
+        &state.providers,
+        meta,
+        &options,
+        std::path::Path::new(&instance.instance_dir),
+        &dest,
+        &progress,
+    )
+    .await?;
+    Ok(Some(result))
 }
 
 // ---------------------------------------------------------------------

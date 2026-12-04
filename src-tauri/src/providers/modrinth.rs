@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use async_trait::async_trait;
 use serde::Deserialize;
 
@@ -350,5 +352,72 @@ impl RawSearchHit {
                 self.slug
             ),
         }
+    }
+}
+
+impl ModrinthProvider {
+    /// Identifies files by SHA-512 (`POST /v2/version_files`). Returns a
+    /// map from hash to the file's download URL for every hash Modrinth
+    /// recognises; unknown hashes are simply absent. Used to export an
+    /// instance as a `.mrpack` that links mods instead of bundling them.
+    pub async fn files_by_sha512(&self, hashes: &[String]) -> Result<HashMap<String, String>, AppError> {
+        let resp = self
+            .client
+            .post(format!("{API_BASE}/version_files"))
+            .json(&serde_json::json!({ "hashes": hashes, "algorithm": "sha512" }))
+            .send()
+            .await?
+            .error_for_status()
+            .map_err(AppError::from)?;
+        let parsed: HashMap<String, RawHashedVersion> = resp.json().await?;
+
+        let mut out = HashMap::new();
+        for (hash, version) in parsed {
+            // A version can have several files; take the one that has this hash.
+            if let Some(file) = version
+                .files
+                .into_iter()
+                .find(|f| f.hashes.sha512.as_deref().map_or(false, |h| h.eq_ignore_ascii_case(&hash)))
+            {
+                out.insert(hash, file.url);
+            }
+        }
+        Ok(out)
+    }
+}
+
+// Lean structs, like the CurseForge pack lookups: only what an export needs.
+#[derive(Debug, Deserialize)]
+struct RawHashedVersion {
+    #[serde(default)]
+    files: Vec<RawHashedFile>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawHashedFile {
+    url: String,
+    #[serde(default)]
+    hashes: RawHashedHashes,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct RawHashedHashes {
+    sha512: Option<String>,
+}
+
+#[cfg(test)]
+mod hash_lookup_tests {
+    use super::*;
+
+    #[test]
+    fn version_files_response_parses() {
+        let json = r#"{"abc123": {"id":"v1","project_id":"p1","files":[
+            {"url":"https://cdn.modrinth.com/data/p1/versions/v1/other.jar","hashes":{"sha1":"x","sha512":"zzz"}},
+            {"url":"https://cdn.modrinth.com/data/p1/versions/v1/a.jar","hashes":{"sha1":"y","sha512":"ABC123"},"primary":true}
+        ],"extra":"ignored"}}"#;
+        let parsed: HashMap<String, RawHashedVersion> = serde_json::from_str(json).unwrap();
+        let v = parsed.into_iter().next().unwrap();
+        let hit = v.1.files.into_iter().find(|f| f.hashes.sha512.as_deref().map_or(false, |h| h.eq_ignore_ascii_case(&v.0)));
+        assert!(hit.unwrap().url.ends_with("/a.jar"));
     }
 }

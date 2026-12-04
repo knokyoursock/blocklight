@@ -7,6 +7,7 @@ const NAV_ITEMS = [
   { to: "/mods", label: "Mods", icon: BlockIcon },
   { to: "/resource-packs", label: "Resource Packs", icon: PaletteIcon },
   { to: "/shaders", label: "Shaders", icon: SparkleIcon },
+  { to: "/modpacks", label: "Modpacks", icon: PackIcon },
   { to: "/settings", label: "Settings", icon: GearIcon },
 ];
 
@@ -113,6 +114,20 @@ function SparkleIcon() {
         strokeWidth="1.1"
         strokeLinejoin="round"
       />
+    </svg>
+  );
+}
+
+function PackIcon() {
+  return (
+    <svg {...iconProps()}>
+      <path
+        d="M8 1.8 13.5 4.6v6.8L8 14.2 2.5 11.4V4.6L8 1.8Z"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinejoin="round"
+      />
+      <path d="M2.7 4.7 8 7.5l5.3-2.8M8 7.5v6.5" stroke="currentColor" strokeWidth="1.1" opacity="0.6" />
     </svg>
   );
 }

@@ -84,4 +84,10 @@ impl ProviderRegistry {
     pub fn modrinth(&self) -> &modrinth::ModrinthProvider {
         &self.modrinth
     }
+
+    /// Direct access to the CurseForge client for the bulk lookups a
+    /// modpack import needs (not part of the shared trait).
+    pub fn curseforge(&self) -> &curseforge::CurseForgeProvider {
+        &self.curseforge
+    }
 }

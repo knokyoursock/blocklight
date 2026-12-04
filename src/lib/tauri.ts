@@ -3,12 +3,17 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AccountState,
   AddResult,
+  ExportOptions,
+  ExportProgress,
+  ExportResult,
   SkinStatus,
   DiscordPresenceStatus,
   ConnectivityState,
   ContentType,
   GameExited,
   GameLogLine,
+  ImportModpackRequest,
+  ImportResult,
   Instance,
   InstallHistoryEntry,
   InstallSummary,
@@ -16,9 +21,11 @@ import type {
   Loader,
   LoaderVersionOption,
   McVersion,
+  ModpackProgress,
   MsaPrompt,
   OfflineProfile,
   OfflineReadiness,
+  PackInfo,
   PerformancePackEntry,
   PerformancePackResult,
   Platform,
@@ -288,4 +295,31 @@ export function onGameLog(cb: (line: GameLogLine) => void): Promise<UnlistenFn> 
 
 export function onGameExited(cb: (exit: GameExited) => void): Promise<UnlistenFn> {
   return listen<GameExited>("game-exited", (event) => cb(event.payload));
+}
+
+// --- Modpack import ---
+
+/** Opens a native file picker; resolves null if it was dismissed. */
+export function pickModpack(): Promise<PackInfo | null> {
+  return invoke<PackInfo | null>("pick_modpack");
+}
+
+/** Imports the pack last returned by pickModpack into a new instance. */
+export function importModpack(request: ImportModpackRequest): Promise<ImportResult> {
+  return invoke<ImportResult>("import_modpack", { request });
+}
+
+export function onModpackProgress(cb: (progress: ModpackProgress) => void): Promise<UnlistenFn> {
+  return listen<ModpackProgress>("modpack-progress", (event) => cb(event.payload));
+}
+
+// --- Modpack export ---
+
+/** Opens a "save as" dialog, then exports; resolves null if it was dismissed. */
+export function exportModpack(instanceId: string, options: ExportOptions): Promise<ExportResult | null> {
+  return invoke<ExportResult | null>("export_modpack", { instanceId, options });
+}
+
+export function onModpackExportProgress(cb: (progress: ExportProgress) => void): Promise<UnlistenFn> {
+  return listen<ExportProgress>("modpack-export-progress", (event) => cb(event.payload));
 }

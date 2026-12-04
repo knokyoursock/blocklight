@@ -271,3 +271,76 @@ export interface LoaderVersionOption {
   version: string;
   stable: boolean;
 }
+// --- Modpack import (.mrpack / .zip) ---
+
+export type PackFormat = "modrinth" | "curseforge" | "prism" | "plain";
+
+export interface PackInfo {
+  format: PackFormat;
+  name: string;
+  packVersion: string | null;
+  /** null only for plain zips, which don't say. */
+  minecraftVersion: string | null;
+  loader: Loader | null;
+  loaderVersion: string | null;
+  downloadCount: number;
+  bundledCount: number;
+  needsCurseforgeKey: boolean;
+  /** The user has to pick a Minecraft version and loader. */
+  needsDetails: boolean;
+  warnings: string[];
+}
+
+export interface ImportModpackRequest {
+  name: string;
+  minecraftVersion?: string;
+  loader?: Loader;
+  loaderVersion?: string;
+}
+
+export interface ImportResult {
+  instance: Instance;
+  downloaded: number;
+  bundled: number;
+  skipped: { name: string; reason: string }[];
+  warnings: string[];
+}
+
+export interface ModpackProgress {
+  stage: "resolving" | "downloading" | "unpacking";
+  completed: number;
+  total: number;
+  detail: string | null;
+}
+
+// --- Modpack export ---
+
+export type ExportFormat = PackFormat;
+
+export interface ExportOptions {
+  format: ExportFormat;
+  name: string;
+  version: string;
+  loaderVersion?: string;
+  includeWorlds: boolean;
+  includeOptions: boolean;
+}
+
+export interface ExportResult {
+  path: string;
+  format: ExportFormat;
+  /** Files referenced by link instead of bundled. */
+  linked: number;
+  bundled: number;
+  sizeBytes: number;
+  /** Mods no platform recognised, so they were bundled. */
+  bundledMods: string[];
+  warnings: string[];
+}
+
+export interface ExportProgress {
+  stage: "scanning" | "matching" | "writing";
+  completed: number;
+  total: number;
+  detail: string | null;
+}
