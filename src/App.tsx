@@ -11,6 +11,7 @@ import { FirstRunChoice } from "@/components/offline/FirstRunChoice";
 import { HomePage } from "@/pages/Home";
 import { ContentLibraryPage } from "@/pages/ContentLibrary";
 import { ModpacksPage } from "@/pages/Modpacks";
+import { ServersPage } from "@/pages/Servers";
 import { SettingsPage } from "@/pages/Settings";
 
 export default function App() {
@@ -94,6 +95,7 @@ export default function App() {
                 />
               }
             />
+            <Route path="/servers" element={<ServersPage />} />
             <Route
               path="/settings"
               element={<SettingsPage account={account} onAccountChange={refreshAccount} />}

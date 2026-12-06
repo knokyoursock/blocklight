@@ -18,6 +18,7 @@ mod performance;
 mod presence;
 mod profiles;
 mod providers;
+mod servers;
 mod skin_core;
 mod skins;
 mod url_resolver;
@@ -73,6 +74,8 @@ pub fn run() {
                 presence,
                 pending_pack: std::sync::Mutex::new(None),
                 pending_minecraft: std::sync::Mutex::new(None),
+                servers: servers::ServerStore::load().expect("failed to load servers"),
+                server_processes: Arc::new(servers::ServerProcesses::new()),
             });
 
             Ok(())
@@ -123,6 +126,15 @@ pub fn run() {
             version_catalog::list_minecraft_versions,
             version_catalog::list_loader_versions,
             version_catalog::recommended_java,
+            servers::list_servers,
+            servers::list_server_software_versions,
+            servers::create_server,
+            servers::remove_server,
+            servers::open_server_folder,
+            servers::get_server_phase,
+            servers::start_server,
+            servers::stop_server,
+            servers::send_server_command,
             performance::performance_pack_info,
             performance::install_performance_pack,
             commands::set_curseforge_api_key,

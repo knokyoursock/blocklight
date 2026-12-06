@@ -36,6 +36,12 @@ import type {
   PrepareProgress,
   Project,
   ResolvedInstall,
+  Server,
+  ServerExited,
+  ServerLogLine,
+  ServerPhase,
+  ServerProgress,
+  ServerSoftware,
   WorldSummary,
 } from "./types";
 
@@ -346,4 +352,76 @@ export function onMinecraftImportProgress(
   cb: (progress: MinecraftImportProgress) => void
 ): Promise<UnlistenFn> {
   return listen<MinecraftImportProgress>("minecraft-import-progress", (event) => cb(event.payload));
+}
+
+// --- Dedicated servers ---
+
+export function listServers(): Promise<Server[]> {
+  return invoke("list_servers");
+}
+
+export function listServerSoftwareVersions(
+  software: ServerSoftware,
+  minecraftVersion: string
+): Promise<LoaderVersionOption[]> {
+  return invoke("list_server_software_versions", { software, minecraftVersion });
+}
+
+export function createServer(input: {
+  name: string;
+  minecraftVersion: string;
+  software: ServerSoftware;
+  softwareVersion?: string | null;
+  memoryMb?: number | null;
+  port?: number | null;
+  eulaAccepted: boolean;
+}): Promise<Server> {
+  return invoke("create_server", {
+    name: input.name,
+    minecraftVersion: input.minecraftVersion,
+    software: input.software,
+    softwareVersion: input.softwareVersion ?? null,
+    memoryMb: input.memoryMb ?? null,
+    port: input.port ?? null,
+    eulaAccepted: input.eulaAccepted,
+  });
+}
+
+/** Removes the server and permanently deletes its folder (including the world). */
+export function removeServer(serverId: string): Promise<void> {
+  return invoke("remove_server", { serverId });
+}
+
+export function openServerFolder(serverId: string): Promise<void> {
+  return invoke("open_server_folder", { serverId });
+}
+
+export function getServerPhase(serverId: string): Promise<ServerPhase> {
+  return invoke("get_server_phase", { serverId });
+}
+
+/** Installs the server if needed and starts it; resolves once it has started. */
+export function startServer(serverId: string): Promise<void> {
+  return invoke("start_server", { serverId });
+}
+
+/** Graceful stop by default; `force` kills the process immediately. */
+export function stopServer(serverId: string, force = false): Promise<void> {
+  return invoke("stop_server", { serverId, force });
+}
+
+export function sendServerCommand(serverId: string, command: string): Promise<void> {
+  return invoke("send_server_command", { serverId, command });
+}
+
+export function onServerLog(cb: (line: ServerLogLine) => void): Promise<UnlistenFn> {
+  return listen<ServerLogLine>("server-log", (event) => cb(event.payload));
+}
+
+export function onServerProgress(cb: (progress: ServerProgress) => void): Promise<UnlistenFn> {
+  return listen<ServerProgress>("server-progress", (event) => cb(event.payload));
+}
+
+export function onServerExited(cb: (exit: ServerExited) => void): Promise<UnlistenFn> {
+  return listen<ServerExited>("server-exited", (event) => cb(event.payload));
 }

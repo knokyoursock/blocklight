@@ -66,14 +66,14 @@ impl Default for RunningProcesses {
 }
 
 #[cfg(unix)]
-fn kill_pid(pid: u32) -> Result<(), AppError> {
+pub(crate) fn kill_pid(pid: u32) -> Result<(), AppError> {
     let pid_str = pid.to_string();
     std::process::Command::new("kill").args(["-9", pid_str.as_str()]).status()?;
     Ok(())
 }
 
 #[cfg(windows)]
-fn kill_pid(pid: u32) -> Result<(), AppError> {
+pub(crate) fn kill_pid(pid: u32) -> Result<(), AppError> {
     let pid_str = pid.to_string();
     std::process::Command::new("taskkill")
         .args(["/F", "/PID", pid_str.as_str()])

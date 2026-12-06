@@ -66,7 +66,7 @@ struct ForgePromotions {
 /// Minecraft version in its promotions file. Best effort: any failure
 /// yields an empty list rather than an error, since Forge launching isn't
 /// implemented and this only feeds a dropdown.
-async fn list_forge_versions(
+pub(crate) async fn list_forge_versions(
     client: &reqwest::Client,
     minecraft_version: &str,
 ) -> Vec<LoaderVersionOption> {

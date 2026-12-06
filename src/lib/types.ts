@@ -380,3 +380,42 @@ export interface MinecraftImportProgress {
   total: number;
   detail: string;
 }
+
+// --- Dedicated servers (src-tauri/src/servers.rs) ---
+
+export type ServerSoftware = "vanilla" | "paper" | "fabric" | "forge" | "neoforge";
+
+export type ServerPhase = "off" | "installing" | "running";
+
+export interface Server {
+  id: string;
+  name: string;
+  minecraftVersion: string;
+  software: ServerSoftware;
+  /** Paper build, Fabric loader, Forge/NeoForge version. Null for vanilla. */
+  softwareVersion: string | null;
+  javaMajorVersion: number | null;
+  serverDir: string;
+  memoryMb: number | null;
+  port: number | null;
+  eulaAccepted: boolean;
+}
+
+export interface ServerProgress {
+  serverId: string;
+  stage: "download" | "install";
+  completed: number;
+  total: number;
+  detail: string | null;
+}
+
+export interface ServerLogLine {
+  serverId: string;
+  stream: "stdout" | "stderr";
+  line: string;
+}
+
+export interface ServerExited {
+  serverId: string;
+  exitCode: number | null;
+}

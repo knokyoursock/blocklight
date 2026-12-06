@@ -44,6 +44,10 @@ pub struct AppState {
     /// `import_from_minecraft` only accepts names from this scan, and the
     /// webview never supplies the source path.
     pub pending_minecraft: std::sync::Mutex<Option<(PathBuf, crate::minecraft_import::MinecraftScan)>>,
+    /// Dedicated servers and which of them are installing or running;
+    /// see `servers.rs`.
+    pub servers: crate::servers::ServerStore,
+    pub server_processes: Arc<crate::servers::ServerProcesses>,
 }
 
 // ---------------------------------------------------------------------

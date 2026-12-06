@@ -24,6 +24,16 @@ clients, and the launch pipeline are real implementations. A few things are
 intentionally out of scope; see [What's not included](#whats-not-included)
 below.
 
+## Servers
+
+The **Servers** tab creates and runs dedicated servers. Choose a game version,
+a server loader (Vanilla, Paper, Fabric, Forge or NeoForge) and a build of that
+loader; Blocklight downloads/installs it on first start (Forge and NeoForge use
+their own installer with `--installServer`), then runs it with a live console,
+graceful stop (`stop` is sent to the server) and a force-stop fallback. Servers
+live in `servers/<name>` inside Blocklight's data folder. Forge servers need
+Minecraft 1.17+; Quilt isn't included yet.
+
 ## Prerequisites
 
 - [Node.js](https://nodejs.org/) 18+ and npm

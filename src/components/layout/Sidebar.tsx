@@ -8,6 +8,7 @@ const NAV_ITEMS = [
   { to: "/resource-packs", label: "Resource Packs", icon: PaletteIcon },
   { to: "/shaders", label: "Shaders", icon: SparkleIcon },
   { to: "/modpacks", label: "Modpacks", icon: PackIcon },
+  { to: "/servers", label: "Servers", icon: ServerIcon },
   { to: "/settings", label: "Settings", icon: GearIcon },
 ];
 
@@ -128,6 +129,17 @@ function PackIcon() {
         strokeLinejoin="round"
       />
       <path d="M2.7 4.7 8 7.5l5.3-2.8M8 7.5v6.5" stroke="currentColor" strokeWidth="1.1" opacity="0.6" />
+    </svg>
+  );
+}
+
+function ServerIcon() {
+  return (
+    <svg {...iconProps()}>
+      <rect x="2.5" y="2.5" width="11" height="4.5" rx="1.2" stroke="currentColor" strokeWidth="1.3" />
+      <rect x="2.5" y="9" width="11" height="4.5" rx="1.2" stroke="currentColor" strokeWidth="1.3" />
+      <circle cx="5" cy="4.75" r="0.8" fill="currentColor" />
+      <circle cx="5" cy="11.25" r="0.8" fill="currentColor" />
     </svg>
   );
 }
