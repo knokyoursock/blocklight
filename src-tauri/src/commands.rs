@@ -40,6 +40,10 @@ pub struct AppState {
     /// `pick_modpack` / `import_modpack`. Kept here (not round-tripped
     /// through the webview) so the webview never supplies a file path.
     pub pending_pack: std::sync::Mutex<Option<crate::modpack::Plan>>,
+    /// The `.minecraft` folder last scanned, with what was found in it.
+    /// `import_from_minecraft` only accepts names from this scan, and the
+    /// webview never supplies the source path.
+    pub pending_minecraft: std::sync::Mutex<Option<(PathBuf, crate::minecraft_import::MinecraftScan)>>,
 }
 
 // ---------------------------------------------------------------------
@@ -579,6 +583,98 @@ pub async fn export_modpack(
     )
     .await?;
     Ok(Some(result))
+}
+
+// ---------------------------------------------------------------------
+// Import from an existing .minecraft folder
+// ---------------------------------------------------------------------
+
+/// Scans a `.minecraft` folder for importable mods, worlds, shader packs
+/// and resource packs. With `choose` false it looks in the default
+/// location for this OS; with `choose` true it opens a folder picker
+/// (starting at the default) and resolves `None` if that was dismissed.
+/// The scan is remembered in app state for `import_from_minecraft`.
+#[tauri::command]
+pub async fn scan_minecraft_folder(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    choose: bool,
+) -> Result<Option<crate::minecraft_import::MinecraftScan>, AppError> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let default_dir = crate::minecraft_import::default_minecraft_dir();
+    let root = if choose {
+        let mut dialog = app.dialog().file().set_title("Choose your .minecraft folder");
+        if let Some(dir) = default_dir.as_ref().filter(|d| d.is_dir()) {
+            dialog = dialog.set_directory(dir);
+        }
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        dialog.pick_folder(move |picked| {
+            let _ = tx.send(picked);
+        });
+        let picked = rx
+            .await
+            .map_err(|_| AppError::Internal("the folder picker closed unexpectedly".into()))?;
+        let Some(folder) = picked else {
+            return Ok(None);
+        };
+        folder
+            .into_path()
+            .map_err(|_| AppError::Internal("couldn't read the chosen folder's location".into()))?
+    } else {
+        let dir = default_dir.ok_or_else(|| {
+            AppError::Internal("couldn't work out where the .minecraft folder is on this system".into())
+        })?;
+        if !dir.is_dir() {
+            return Err(AppError::Internal(format!(
+                "no .minecraft folder found at {}. Choose it yourself instead.",
+                dir.display()
+            )));
+        }
+        dir
+    };
+
+    let scan_root = root.clone();
+    let scan = tokio::task::spawn_blocking(move || crate::minecraft_import::scan(&scan_root))
+        .await
+        .map_err(|e| AppError::Internal(format!("scanning the folder failed: {e}")))??;
+
+    *state.pending_minecraft.lock().unwrap() = Some((root, scan.clone()));
+    Ok(Some(scan))
+}
+
+/// Copies the ticked items from the last scanned `.minecraft` folder into
+/// an instance. Never overwrites and never touches the source. Progress is
+/// emitted as `minecraft-import-progress` events.
+#[tauri::command]
+pub async fn import_from_minecraft(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    instance_id: String,
+    selection: crate::minecraft_import::Selection,
+) -> Result<crate::minecraft_import::ImportSummary, AppError> {
+    use tauri::Emitter;
+
+    let (root, scan) = state
+        .pending_minecraft
+        .lock()
+        .unwrap()
+        .clone()
+        .ok_or_else(|| AppError::Internal("scan a .minecraft folder first".into()))?;
+    let instance = state.instances.get(&instance_id)?;
+    let instance_dir = PathBuf::from(&instance.instance_dir);
+
+    let emitter = app.clone();
+    tokio::task::spawn_blocking(move || {
+        crate::minecraft_import::import(&root, &scan, &instance_dir, &selection, &|done, total, name| {
+            let _ = emitter.emit(
+                "minecraft-import-progress",
+                serde_json::json!({ "completed": done, "total": total, "detail": name }),
+            );
+        })
+    })
+    .await
+    .map_err(|e| AppError::Internal(format!("importing failed: {e}")))?
 }
 
 // ---------------------------------------------------------------------

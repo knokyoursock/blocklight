@@ -8,6 +8,7 @@ import { PasteLinkPanel } from "@/components/link-import/PasteLinkPanel";
 import { LinkFlowResult } from "@/components/link-import/LinkFlowResult";
 import { InstallHistoryList } from "@/components/history/InstallHistoryList";
 import { WorldsList } from "@/components/history/WorldsList";
+import { ImportFromMinecraftModal } from "@/components/instances/ImportFromMinecraftModal";
 import { NewInstanceModal } from "@/components/instances/NewInstanceModal";
 import { LaunchPanel } from "@/components/instances/LaunchPanel";
 import { JvmArgsEditor } from "@/components/instances/JvmArgsEditor";
@@ -35,6 +36,7 @@ export function HomePage({
 }) {
   const [installKey, setInstallKey] = useState(0);
   const [creatingInstance, setCreatingInstance] = useState(false);
+  const [importingMinecraft, setImportingMinecraft] = useState(false);
   const [removingInstance, setRemovingInstance] = useState<Instance | null>(null);
   const flow = useLinkInstallFlow(selectedId, () => setInstallKey((k) => k + 1));
 
@@ -67,6 +69,9 @@ export function HomePage({
           <Button variant="secondary" size="sm" onClick={() => setCreatingInstance(true)}>
             New Instance
           </Button>
+          <Button variant="secondary" size="sm" onClick={() => setImportingMinecraft(true)}>
+            Import from .minecraft
+          </Button>
         </div>
       </div>
 
@@ -80,7 +85,7 @@ export function HomePage({
       <PasteLinkPanel instanceId={selectedId} flow={flow} />
       <LinkFlowResult flow={flow} />
 
-      {selected && <WorldsList instanceId={selected.id} />}
+      {selected && <WorldsList key={`${selected.id}-${installKey}`} instanceId={selected.id} />}
 
       <InstallHistoryList refreshKey={installKey} />
 
@@ -92,6 +97,15 @@ export function HomePage({
             setRemovingInstance(null);
             onInstanceUpdated();
           }}
+        />
+      )}
+
+      {importingMinecraft && (
+        <ImportFromMinecraftModal
+          instances={instances}
+          initialInstanceId={selectedId}
+          onClose={() => setImportingMinecraft(false)}
+          onImported={() => setInstallKey((k) => k + 1)}
         />
       )}
 

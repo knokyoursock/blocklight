@@ -21,6 +21,10 @@ import type {
   Loader,
   LoaderVersionOption,
   McVersion,
+  MinecraftImportProgress,
+  MinecraftImportResult,
+  MinecraftScan,
+  MinecraftSelection,
   ModpackProgress,
   MsaPrompt,
   OfflineProfile,
@@ -322,4 +326,24 @@ export function exportModpack(instanceId: string, options: ExportOptions): Promi
 
 export function onModpackExportProgress(cb: (progress: ExportProgress) => void): Promise<UnlistenFn> {
   return listen<ExportProgress>("modpack-export-progress", (event) => cb(event.payload));
+}
+
+// --- Import from an existing .minecraft folder ---
+
+/** Scans the default .minecraft (or, with choose, one the user picks). Null if the picker was dismissed. */
+export function scanMinecraftFolder(choose: boolean): Promise<MinecraftScan | null> {
+  return invoke<MinecraftScan | null>("scan_minecraft_folder", { choose });
+}
+
+export function importFromMinecraft(
+  instanceId: string,
+  selection: MinecraftSelection
+): Promise<MinecraftImportResult> {
+  return invoke<MinecraftImportResult>("import_from_minecraft", { instanceId, selection });
+}
+
+export function onMinecraftImportProgress(
+  cb: (progress: MinecraftImportProgress) => void
+): Promise<UnlistenFn> {
+  return listen<MinecraftImportProgress>("minecraft-import-progress", (event) => cb(event.payload));
 }

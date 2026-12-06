@@ -344,3 +344,39 @@ export interface ExportProgress {
   total: number;
   detail: string | null;
 }
+
+// --- Import from an existing .minecraft folder ---
+
+export interface SourceItem {
+  name: string;
+  sizeBytes: number;
+}
+
+export interface MinecraftScan {
+  root: string;
+  mods: SourceItem[];
+  worlds: SourceItem[];
+  shaderPacks: SourceItem[];
+  resourcePacks: SourceItem[];
+}
+
+export interface MinecraftSelection {
+  mods: string[];
+  worlds: string[];
+  shaderPacks: string[];
+  resourcePacks: string[];
+}
+
+export interface MinecraftImportResult {
+  mods: number;
+  worlds: number;
+  shaderPacks: number;
+  resourcePacks: number;
+  skipped: { name: string; reason: string }[];
+}
+
+export interface MinecraftImportProgress {
+  completed: number;
+  total: number;
+  detail: string;
+}

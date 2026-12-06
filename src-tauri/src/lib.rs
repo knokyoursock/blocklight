@@ -10,6 +10,7 @@ mod launch;
 mod local_content;
 mod modpack;
 mod modpack_export;
+mod minecraft_import;
 mod models;
 mod msa;
 mod network_monitor;
@@ -71,6 +72,7 @@ pub fn run() {
                 mc_session: std::sync::Mutex::new(None),
                 presence,
                 pending_pack: std::sync::Mutex::new(None),
+                pending_minecraft: std::sync::Mutex::new(None),
             });
 
             Ok(())
@@ -89,6 +91,8 @@ pub fn run() {
             commands::pick_modpack,
             commands::import_modpack,
             commands::export_modpack,
+            commands::scan_minecraft_folder,
+            commands::import_from_minecraft,
             commands::get_discord_presence_status,
             commands::set_discord_presence_enabled,
             commands::get_skin_status,
