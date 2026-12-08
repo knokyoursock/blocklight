@@ -34,6 +34,15 @@ graceful stop (`stop` is sent to the server) and a force-stop fallback. Servers
 live in `servers/<name>` inside Blocklight's data folder. Forge servers need
 Minecraft 1.17+; Quilt isn't included yet.
 
+Each server also has a Modrinth content browser: **plugins** for Paper,
+**mods** for Fabric/Forge/NeoForge, and a **resource pack** for any server.
+Plugins and mods are matched to the server's loader and Minecraft version, and
+required dependencies are installed with them (and can be switched off or
+removed later). A resource pack is set in `server.properties` using Modrinth's
+download link and SHA-1, so players fetch it when they join. A pack that isn't on Modrinth can be used
+from any direct download link: Blocklight downloads it once to check it is a real
+pack and to work out the SHA-1 the server must send to players.
+
 ## Prerequisites
 
 - [Node.js](https://nodejs.org/) 18+ and npm

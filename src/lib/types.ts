@@ -419,3 +419,39 @@ export interface ServerExited {
   serverId: string;
   exitCode: number | null;
 }
+
+// --- Server plugins, mods and resource packs (src-tauri/src/server_content.rs) ---
+
+export type ServerContentKind = "plugin" | "mod" | "resource_pack";
+
+export interface InstalledServerContent {
+  /** Name on disk; ends in `.jar.disabled` while switched off. */
+  filename: string;
+  enabled: boolean;
+  sizeBytes: number;
+  projectId: string | null;
+  projectName: string | null;
+  versionNumber: string | null;
+  iconUrl: string | null;
+  /** Installed automatically because something else required it. */
+  dependency: boolean;
+}
+
+export interface ServerResourcePack {
+  url: string;
+  name: string | null;
+  versionNumber: string | null;
+  iconUrl: string | null;
+  required: boolean;
+}
+
+export interface ServerContentList {
+  availableKinds: ServerContentKind[];
+  items: InstalledServerContent[];
+  resourcePack: ServerResourcePack | null;
+}
+
+export interface ServerInstallOutcome {
+  installed: string[];
+  notes: string[];
+}

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { listServers, openServerFolder, removeServer } from "@/lib/tauri";
 import { useServerRuntime } from "@/lib/serverRuntime";
-import type { AppError, Server } from "@/lib/types";
+import type { AppError, Server, ServerContentKind } from "@/lib/types";
 import { isAppError } from "@/lib/types";
 import { Badge, Button, StateBlock } from "@/components/shared/Primitives";
 import { ErrorState } from "@/components/shared/ErrorState";
 import { NewServerModal, softwareLabel } from "@/components/servers/NewServerModal";
 import { ServerConsole } from "@/components/servers/ServerConsole";
+import { KIND_LABELS, ServerContentPanel } from "@/components/servers/ServerContentPanel";
 
 const STAGE_LABELS: Record<string, string> = {
   download: "Downloading",
@@ -102,6 +103,14 @@ function ServerTile({ server, onRequestRemove }: { server: Server; onRequestRemo
   const runtime = useServerRuntime(server.id);
   const [folderError, setFolderError] = useState<string | null>(null);
   const { state } = runtime;
+  const [tab, setTab] = useState<"console" | ServerContentKind>("console");
+  // Plugins/mods apply to some loaders only; vanilla gets just a pack.
+  const contentTabs: ServerContentKind[] =
+    server.software === "paper"
+      ? ["plugin", "resource_pack"]
+      : server.software === "vanilla"
+        ? ["resource_pack"]
+        : ["mod", "resource_pack"];
   const installing = state.kind === "installing";
   const running = state.kind === "running";
   const busy = installing || running;
@@ -198,8 +207,23 @@ function ServerTile({ server, onRequestRemove }: { server: Server; onRequestRemo
 
       {installing && <InstallProgress progress={state.progress} />}
 
-      {(busy || runtime.logs.length > 0) && (
-        <ServerConsole lines={runtime.logs} canSend={running} onSend={(c) => void runtime.sendCommand(c)} />
+      <div style={{ display: "flex", gap: 6, marginTop: 16 }}>
+        <Button size="sm" variant={tab === "console" ? "primary" : "ghost"} onClick={() => setTab("console")}>
+          Console
+        </Button>
+        {contentTabs.map((k) => (
+          <Button key={k} size="sm" variant={tab === k ? "primary" : "ghost"} onClick={() => setTab(k)}>
+            {KIND_LABELS[k]}
+          </Button>
+        ))}
+      </div>
+
+      {tab === "console" ? (
+        (busy || runtime.logs.length > 0) && (
+          <ServerConsole lines={runtime.logs} canSend={running} onSend={(c) => void runtime.sendCommand(c)} />
+        )
+      ) : (
+        <ServerContentPanel key={`${server.id}:${tab}`} server={server} kind={tab} locked={busy} />
       )}
 
       {running && (

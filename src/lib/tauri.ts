@@ -37,7 +37,10 @@ import type {
   Project,
   ResolvedInstall,
   Server,
+  ServerContentKind,
+  ServerContentList,
   ServerExited,
+  ServerInstallOutcome,
   ServerLogLine,
   ServerPhase,
   ServerProgress,
@@ -424,4 +427,72 @@ export function onServerProgress(cb: (progress: ServerProgress) => void): Promis
 
 export function onServerExited(cb: (exit: ServerExited) => void): Promise<UnlistenFn> {
   return listen<ServerExited>("server-exited", (event) => cb(event.payload));
+}
+
+// --- Server plugins, mods and resource packs ---
+
+export function searchServerContent(input: {
+  serverId: string;
+  kind: ServerContentKind;
+  query: string;
+  matchVersion: boolean;
+  limit?: number;
+}): Promise<Project[]> {
+  return invoke("search_server_content", {
+    serverId: input.serverId,
+    kind: input.kind,
+    query: input.query,
+    matchVersion: input.matchVersion,
+    limit: input.limit ?? null,
+  });
+}
+
+export function listServerContent(serverId: string): Promise<ServerContentList> {
+  return invoke("list_server_content", { serverId });
+}
+
+/** Installs a plugin/mod (with required dependencies) or sets a resource pack. */
+export function installServerContent(input: {
+  serverId: string;
+  kind: ServerContentKind;
+  projectId: string;
+  requirePack?: boolean;
+}): Promise<ServerInstallOutcome> {
+  return invoke("install_server_content", {
+    serverId: input.serverId,
+    kind: input.kind,
+    projectId: input.projectId,
+    requirePack: input.requirePack ?? null,
+  });
+}
+
+export function removeServerContent(serverId: string, filename: string): Promise<void> {
+  return invoke("remove_server_content", { serverId, filename });
+}
+
+export function setServerContentEnabled(
+  serverId: string,
+  filename: string,
+  enabled: boolean
+): Promise<void> {
+  return invoke("set_server_content_enabled", { serverId, filename, enabled });
+}
+
+export function clearServerResourcePack(serverId: string): Promise<void> {
+  return invoke("clear_server_resource_pack", { serverId });
+}
+
+/** Sets a resource pack from any direct link (not just Modrinth). */
+export function setCustomServerResourcePack(input: {
+  serverId: string;
+  url: string;
+  name?: string | null;
+  requirePack?: boolean;
+}): Promise<ServerInstallOutcome> {
+  return invoke("set_custom_server_resource_pack", {
+    serverId: input.serverId,
+    url: input.url,
+    name: input.name ?? null,
+    requirePack: input.requirePack ?? null,
+  });
 }

@@ -149,6 +149,54 @@ impl ModrinthProvider {
         Ok(raw.hits.into_iter().map(RawSearchHit::into_project).collect())
     }
 
+    /// Search narrowed for a dedicated server: one kind of project, the
+    /// server's loader(s), its Minecraft version, and (for mods) only
+    /// projects that work on a server. Modrinth's `facets` param is a
+    /// JSON array of arrays of "key:value" strings: inner arrays are
+    /// OR'd, outer ones AND'd. Loaders are filed under `categories`.
+    /// An empty query sorts by downloads (a "top" list); otherwise by
+    /// relevance.
+    pub async fn search_filtered(
+        &self,
+        query: &str,
+        project_types: &[&str],
+        loader_categories: &[&str],
+        game_version: Option<&str>,
+        server_side_only: bool,
+        limit: u32,
+    ) -> Result<Vec<Project>, AppError> {
+        let mut facets: Vec<Vec<String>> = Vec::new();
+        facets.push(project_types.iter().map(|t| format!("project_type:{t}")).collect());
+        if !loader_categories.is_empty() {
+            facets.push(loader_categories.iter().map(|c| format!("categories:{c}")).collect());
+        }
+        if let Some(v) = game_version {
+            facets.push(vec![format!("versions:{v}")]);
+        }
+        if server_side_only {
+            facets.push(vec!["server_side:required".to_string(), "server_side:optional".to_string()]);
+        }
+        let facets_json = serde_json::to_string(&facets).map_err(|e| AppError::Internal(e.to_string()))?;
+
+        let index = if query.trim().is_empty() { "downloads" } else { "relevance" };
+        let resp = self
+            .client
+            .get(format!("{API_BASE}/search"))
+            .query(&[
+                ("query", query.trim().to_string()),
+                ("facets", facets_json),
+                ("index", index.to_string()),
+                ("limit", limit.min(50).to_string()),
+            ])
+            .send()
+            .await?
+            .error_for_status()
+            .map_err(AppError::from)?;
+
+        let raw: RawSearchResponse = resp.json().await?;
+        Ok(raw.hits.into_iter().map(RawSearchHit::into_project).collect())
+    }
+
     /// The project endpoint only returns a team id, not an author name, so
     /// resolve the team owner's username with one extra request. Best
     /// effort: a failure here shouldn't fail the whole lookup.

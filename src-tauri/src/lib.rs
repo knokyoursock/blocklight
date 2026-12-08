@@ -18,6 +18,7 @@ mod performance;
 mod presence;
 mod profiles;
 mod providers;
+mod server_content;
 mod servers;
 mod skin_core;
 mod skins;
@@ -135,6 +136,13 @@ pub fn run() {
             servers::start_server,
             servers::stop_server,
             servers::send_server_command,
+            server_content::search_server_content,
+            server_content::list_server_content,
+            server_content::install_server_content,
+            server_content::remove_server_content,
+            server_content::set_server_content_enabled,
+            server_content::clear_server_resource_pack,
+            server_content::set_custom_server_resource_pack,
             performance::performance_pack_info,
             performance::install_performance_pack,
             commands::set_curseforge_api_key,
