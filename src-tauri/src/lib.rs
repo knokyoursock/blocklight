@@ -17,6 +17,7 @@ mod network_monitor;
 mod performance;
 mod presence;
 mod profiles;
+mod proc_util;
 mod providers;
 mod server_content;
 mod servers;

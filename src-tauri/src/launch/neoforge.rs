@@ -25,6 +25,7 @@ use serde::Deserialize;
 use tauri::AppHandle;
 
 use crate::error::AppError;
+use crate::proc_util::NoWindow;
 
 use super::download::{download_client_jar, download_library_list, download_verified, emit_progress};
 use super::java::DetectedJava;
@@ -354,6 +355,7 @@ async fn run_processors(
             .arg(&classpath_string)
             .arg(&main_class)
             .args(&args)
+            .no_window()
             .output()
             .await?;
 

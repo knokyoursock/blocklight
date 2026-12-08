@@ -42,6 +42,7 @@ use uuid::Uuid;
 use crate::commands::AppState;
 use crate::db::app_data_dir;
 use crate::error::AppError;
+use crate::proc_util::NoWindow;
 use crate::launch::java::DetectedJava;
 use crate::launch::loader_profile::{self, LoaderVersionOption};
 use crate::launch::{manifest, neoforge};
@@ -690,7 +691,8 @@ async fn run_installer(
         .current_dir(dir)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stderr(Stdio::piped())
+        .no_window();
     let mut child = cmd.spawn()?;
 
     let tail = Arc::new(Mutex::new(Vec::<String>::new()));
@@ -861,7 +863,8 @@ fn spawn_server(
         .current_dir(&server.server_dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stderr(Stdio::piped())
+        .no_window();
 
     let mut child = cmd.spawn()?;
     let pid = child.id().unwrap_or(0);

@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::process::Stdio;
 
 use tokio::process::Command;
+use crate::proc_util::NoWindow;
 
 use crate::error::AppError;
 
@@ -73,6 +74,7 @@ async fn probe_version(exe: &PathBuf) -> Option<u32> {
         .arg("-version")
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
+        .no_window()
         .output()
         .await
         .ok()?;

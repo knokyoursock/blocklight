@@ -6,6 +6,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
+use crate::proc_util::NoWindow;
 
 use crate::error::AppError;
 
@@ -77,6 +78,7 @@ pub(crate) fn kill_pid(pid: u32) -> Result<(), AppError> {
     let pid_str = pid.to_string();
     std::process::Command::new("taskkill")
         .args(["/F", "/PID", pid_str.as_str()])
+        .no_window()
         .status()?;
     Ok(())
 }
@@ -97,7 +99,8 @@ pub fn spawn(
     cmd.args(&command.java_args)
         .current_dir(&command.working_dir)
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stderr(Stdio::piped())
+        .no_window();
 
     let mut child = cmd.spawn()?;
     let pid = child.id().unwrap_or(0);

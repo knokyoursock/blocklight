@@ -122,8 +122,11 @@ fn system_memory_mb() -> Option<u64> {
 
 #[cfg(target_os = "windows")]
 fn system_memory_mb() -> Option<u64> {
+    use crate::proc_util::NoWindow;
+
     let output = std::process::Command::new("wmic")
         .args(["computersystem", "get", "TotalPhysicalMemory", "/value"])
+        .no_window()
         .output()
         .ok()?;
     let text = String::from_utf8_lossy(&output.stdout);
