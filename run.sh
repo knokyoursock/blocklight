@@ -1,6 +1,3 @@
-#!/bin/bash
-npm install-scripts approve esbuild@0.21.5
-npm install-scripts approve fsevents@2.3.3
-npm audit fix --force
-npm install
-npm run tauri dev
+npm install @tauri-apps/api@~2.12.5
+npm install @tauri-apps/plugin-clipboard-manager@~2.5.0
+npm install @tauri-apps/plugin-opener@~2.7.2
