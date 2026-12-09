@@ -74,6 +74,7 @@ pub async fn prepare(
     let client_jar = download_client_jar(app, client, instance_id, version).await?;
     let (mut classpath, natives) = download_libraries(app, client, instance_id, profile_key, version).await?;
     classpath.push(client_jar);
+    let classpath = dedupe_paths(classpath);
     download_assets(app, client, instance_id, version).await?;
 
     Ok(PreparedLaunch {
@@ -114,9 +115,52 @@ async fn download_libraries(
 ) -> Result<(Vec<PathBuf>, PathBuf), AppError> {
     let natives_out = natives_dir(profile_key)?;
     tokio::fs::create_dir_all(&natives_out).await?;
+    let libraries = unique_applicable_libraries(&version.libraries);
     let classpath =
-        download_library_list(app, client, instance_id, "libraries", &version.libraries, &natives_out).await?;
+        download_library_list(app, client, instance_id, "libraries", &libraries, &natives_out).await?;
     Ok((classpath, natives_out))
+}
+
+/// The identity of a library for "which one wins" purposes: group,
+/// artifact, classifier and extension, but not the version. A name is
+/// `group:artifact:version[:classifier][@ext]`.
+fn library_key(name: &str) -> String {
+    let (coordinates, ext) = name.split_once('@').unwrap_or((name, "jar"));
+    let mut parts = coordinates.split(':');
+    let group = parts.next().unwrap_or("");
+    let artifact = parts.next().unwrap_or("");
+    let _version = parts.next();
+    let classifier = parts.next().unwrap_or("");
+    format!("{group}:{artifact}:{classifier}@{ext}")
+}
+
+/// The libraries that apply on this OS, with each one only once.
+///
+/// A loader profile is merged with vanilla's by putting the loader's
+/// libraries first and vanilla's after, and the two lists overlap
+/// (NeoForge and Minecraft both ship `commons-lang3`, for one). The
+/// official launcher keeps the first, i.e. the loader's, and so does
+/// this. Skipping that put the same jar on the classpath twice, and
+/// NeoForge's bootstrap refuses to start with "Duplicate key". Also
+/// avoids two versions of one library fighting over the same classes.
+/// Native jars carry a classifier, so they're never mistaken for the
+/// main jar of the same library.
+pub(crate) fn unique_applicable_libraries(libraries: &[Library]) -> Vec<Library> {
+    use super::version_json::rules_allow;
+
+    let mut seen = std::collections::HashSet::new();
+    libraries
+        .iter()
+        .filter(|l| rules_allow(&l.rules))
+        .filter(|l| seen.insert(library_key(&l.name)))
+        .cloned()
+        .collect()
+}
+
+/// Drops repeated paths, keeping the first of each, in order.
+fn dedupe_paths(paths: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut seen = std::collections::HashSet::new();
+    paths.into_iter().filter(|p| seen.insert(p.clone())).collect()
 }
 
 /// How many libraries (or asset objects) to download at once. Libraries
@@ -440,5 +484,76 @@ mod tests {
             maven_path("org.lwjgl:lwjgl:3.3.3:natives-linux"),
             "org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-linux.jar"
         );
+    }
+}
+
+#[cfg(test)]
+mod duplicate_library_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn lib(name: &str) -> Library {
+        serde_json::from_value(json!({ "name": name })).unwrap()
+    }
+
+    fn names(libs: &[Library]) -> Vec<&str> {
+        libs.iter().map(|l| l.name.as_str()).collect()
+    }
+
+    #[test]
+    fn the_same_library_from_loader_and_vanilla_is_listed_once() {
+        // NeoForge's list comes first, then vanilla's.
+        let merged = vec![
+            lib("org.apache.commons:commons-lang3:3.14.0"),
+            lib("cpw.mods:securejarhandler:3.0.8"),
+            lib("org.apache.commons:commons-lang3:3.14.0"),
+            lib("com.google.guava:guava:33.0.0-jre"),
+        ];
+        let got = unique_applicable_libraries(&merged);
+        assert_eq!(
+            names(&got),
+            vec![
+                "org.apache.commons:commons-lang3:3.14.0",
+                "cpw.mods:securejarhandler:3.0.8",
+                "com.google.guava:guava:33.0.0-jre",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_loaders_version_wins_over_vanillas() {
+        let merged = vec![lib("org.ow2.asm:asm:9.7"), lib("org.ow2.asm:asm:9.6")];
+        assert_eq!(names(&unique_applicable_libraries(&merged)), vec!["org.ow2.asm:asm:9.7"]);
+    }
+
+    #[test]
+    fn natives_are_not_mistaken_for_the_main_jar() {
+        let libs = vec![
+            lib("org.lwjgl:lwjgl:3.3.3"),
+            lib("org.lwjgl:lwjgl:3.3.3:natives-linux"),
+            lib("org.lwjgl:lwjgl:3.3.3:natives-windows"),
+        ];
+        assert_eq!(unique_applicable_libraries(&libs).len(), 3);
+    }
+
+    #[test]
+    fn a_library_that_doesnt_apply_doesnt_hide_one_that_does() {
+        let skipped: Library = serde_json::from_value(json!({
+            "name": "x:y:1",
+            "rules": [{ "action": "allow", "os": { "name": "some-os-that-does-not-exist" } }]
+        }))
+        .unwrap();
+        let libs = vec![skipped, lib("x:y:2")];
+        assert_eq!(names(&unique_applicable_libraries(&libs)), vec!["x:y:2"]);
+    }
+
+    #[test]
+    fn repeated_paths_are_dropped_in_order() {
+        let paths = vec![
+            PathBuf::from("/a.jar"),
+            PathBuf::from("/b.jar"),
+            PathBuf::from("/a.jar"),
+        ];
+        assert_eq!(dedupe_paths(paths), vec![PathBuf::from("/a.jar"), PathBuf::from("/b.jar")]);
     }
 }

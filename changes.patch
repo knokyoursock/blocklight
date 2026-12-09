@@ -1,174 +1,143 @@
-diff --git a/src-tauri/src/launch/args.rs b/src-tauri/src/launch/args.rs
-index 15b2592..db23d21 100644
---- a/src-tauri/src/launch/args.rs
-+++ b/src-tauri/src/launch/args.rs
-@@ -122,8 +122,11 @@ fn system_memory_mb() -> Option<u64> {
+diff --git a/src-tauri/src/launch/download.rs b/src-tauri/src/launch/download.rs
+index aeb83f7..47bb7e3 100644
+--- a/src-tauri/src/launch/download.rs
++++ b/src-tauri/src/launch/download.rs
+@@ -74,6 +74,7 @@ pub async fn prepare(
+     let client_jar = download_client_jar(app, client, instance_id, version).await?;
+     let (mut classpath, natives) = download_libraries(app, client, instance_id, profile_key, version).await?;
+     classpath.push(client_jar);
++    let classpath = dedupe_paths(classpath);
+     download_assets(app, client, instance_id, version).await?;
  
- #[cfg(target_os = "windows")]
- fn system_memory_mb() -> Option<u64> {
-+    use crate::proc_util::NoWindow;
-+
-     let output = std::process::Command::new("wmic")
-         .args(["computersystem", "get", "TotalPhysicalMemory", "/value"])
-+        .no_window()
-         .output()
-         .ok()?;
-     let text = String::from_utf8_lossy(&output.stdout);
-diff --git a/src-tauri/src/launch/java.rs b/src-tauri/src/launch/java.rs
-index 436fb7d..f178b70 100644
---- a/src-tauri/src/launch/java.rs
-+++ b/src-tauri/src/launch/java.rs
-@@ -2,6 +2,7 @@ use std::path::PathBuf;
- use std::process::Stdio;
- 
- use tokio::process::Command;
-+use crate::proc_util::NoWindow;
- 
- use crate::error::AppError;
- 
-@@ -73,6 +74,7 @@ async fn probe_version(exe: &PathBuf) -> Option<u32> {
-         .arg("-version")
-         .stdout(Stdio::null())
-         .stderr(Stdio::piped())
-+        .no_window()
-         .output()
-         .await
-         .ok()?;
-diff --git a/src-tauri/src/launch/neoforge.rs b/src-tauri/src/launch/neoforge.rs
-index d9303c6..cd3dd1d 100644
---- a/src-tauri/src/launch/neoforge.rs
-+++ b/src-tauri/src/launch/neoforge.rs
-@@ -25,6 +25,7 @@ use serde::Deserialize;
- use tauri::AppHandle;
- 
- use crate::error::AppError;
-+use crate::proc_util::NoWindow;
- 
- use super::download::{download_client_jar, download_library_list, download_verified, emit_progress};
- use super::java::DetectedJava;
-@@ -354,6 +355,7 @@ async fn run_processors(
-             .arg(&classpath_string)
-             .arg(&main_class)
-             .args(&args)
-+            .no_window()
-             .output()
-             .await?;
- 
-diff --git a/src-tauri/src/launch/process.rs b/src-tauri/src/launch/process.rs
-index 0f0ed3d..0f7c28e 100644
---- a/src-tauri/src/launch/process.rs
-+++ b/src-tauri/src/launch/process.rs
-@@ -6,6 +6,7 @@ use serde::Serialize;
- use tauri::{AppHandle, Emitter};
- use tokio::io::{AsyncBufReadExt, BufReader};
- use tokio::process::Command;
-+use crate::proc_util::NoWindow;
- 
- use crate::error::AppError;
- 
-@@ -77,6 +78,7 @@ pub(crate) fn kill_pid(pid: u32) -> Result<(), AppError> {
-     let pid_str = pid.to_string();
-     std::process::Command::new("taskkill")
-         .args(["/F", "/PID", pid_str.as_str()])
-+        .no_window()
-         .status()?;
-     Ok(())
+     Ok(PreparedLaunch {
+@@ -114,11 +115,54 @@ async fn download_libraries(
+ ) -> Result<(Vec<PathBuf>, PathBuf), AppError> {
+     let natives_out = natives_dir(profile_key)?;
+     tokio::fs::create_dir_all(&natives_out).await?;
++    let libraries = unique_applicable_libraries(&version.libraries);
+     let classpath =
+-        download_library_list(app, client, instance_id, "libraries", &version.libraries, &natives_out).await?;
++        download_library_list(app, client, instance_id, "libraries", &libraries, &natives_out).await?;
+     Ok((classpath, natives_out))
  }
-@@ -97,7 +99,8 @@ pub fn spawn(
-     cmd.args(&command.java_args)
-         .current_dir(&command.working_dir)
-         .stdout(Stdio::piped())
--        .stderr(Stdio::piped());
-+        .stderr(Stdio::piped())
-+        .no_window();
  
-     let mut child = cmd.spawn()?;
-     let pid = child.id().unwrap_or(0);
-diff --git a/src-tauri/src/lib.rs b/src-tauri/src/lib.rs
-index 08dbb33..1d67f64 100644
---- a/src-tauri/src/lib.rs
-+++ b/src-tauri/src/lib.rs
-@@ -17,6 +17,7 @@ mod network_monitor;
- mod performance;
- mod presence;
- mod profiles;
-+mod proc_util;
- mod providers;
- mod server_content;
- mod servers;
-diff --git a/src-tauri/src/proc_util.rs b/src-tauri/src/proc_util.rs
-new file mode 100644
-index 0000000..a83822a
---- /dev/null
-+++ b/src-tauri/src/proc_util.rs
-@@ -0,0 +1,38 @@
-+//! Keeps child processes from opening a console window on Windows.
-+//!
-+//! Blocklight is a GUI program, so on Windows every console program it
-+//! starts (`java.exe`, `taskkill`, `wmic`, ...) gets a brand-new console
-+//! window unless it's started with `CREATE_NO_WINDOW`. Without this the
-+//! person sees blank terminals flash open (and, for the game itself,
-+//! stay open until it exits). Output is still captured through pipes;
-+//! only the window goes away. On other platforms this does nothing.
-+
-+/// Windows' `CREATE_NO_WINDOW` process creation flag.
-+#[cfg(windows)]
-+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-+
-+pub trait NoWindow {
-+    /// Don't open a console window for this child process (Windows only).
-+    fn no_window(&mut self) -> &mut Self;
++/// The identity of a library for "which one wins" purposes: group,
++/// artifact, classifier and extension, but not the version. A name is
++/// `group:artifact:version[:classifier][@ext]`.
++fn library_key(name: &str) -> String {
++    let (coordinates, ext) = name.split_once('@').unwrap_or((name, "jar"));
++    let mut parts = coordinates.split(':');
++    let group = parts.next().unwrap_or("");
++    let artifact = parts.next().unwrap_or("");
++    let _version = parts.next();
++    let classifier = parts.next().unwrap_or("");
++    format!("{group}:{artifact}:{classifier}@{ext}")
 +}
 +
-+impl NoWindow for std::process::Command {
-+    fn no_window(&mut self) -> &mut Self {
-+        #[cfg(windows)]
-+        {
-+            use std::os::windows::process::CommandExt;
-+            self.creation_flags(CREATE_NO_WINDOW);
-+        }
-+        self
++/// The libraries that apply on this OS, with each one only once.
++///
++/// A loader profile is merged with vanilla's by putting the loader's
++/// libraries first and vanilla's after, and the two lists overlap
++/// (NeoForge and Minecraft both ship `commons-lang3`, for one). The
++/// official launcher keeps the first, i.e. the loader's, and so does
++/// this. Skipping that put the same jar on the classpath twice, and
++/// NeoForge's bootstrap refuses to start with "Duplicate key". Also
++/// avoids two versions of one library fighting over the same classes.
++/// Native jars carry a classifier, so they're never mistaken for the
++/// main jar of the same library.
++pub(crate) fn unique_applicable_libraries(libraries: &[Library]) -> Vec<Library> {
++    use super::version_json::rules_allow;
++
++    let mut seen = std::collections::HashSet::new();
++    libraries
++        .iter()
++        .filter(|l| rules_allow(&l.rules))
++        .filter(|l| seen.insert(library_key(&l.name)))
++        .cloned()
++        .collect()
++}
++
++/// Drops repeated paths, keeping the first of each, in order.
++fn dedupe_paths(paths: Vec<PathBuf>) -> Vec<PathBuf> {
++    let mut seen = std::collections::HashSet::new();
++    paths.into_iter().filter(|p| seen.insert(p.clone())).collect()
++}
++
+ /// How many libraries (or asset objects) to download at once. Libraries
+ /// run smaller than assets: they're usually a handful of MB each rather
+ /// than a few KB, so a more modest concurrency avoids saturating a
+@@ -442,3 +486,74 @@ mod tests {
+         );
+     }
+ }
++
++#[cfg(test)]
++mod duplicate_library_tests {
++    use super::*;
++    use serde_json::json;
++
++    fn lib(name: &str) -> Library {
++        serde_json::from_value(json!({ "name": name })).unwrap()
++    }
++
++    fn names(libs: &[Library]) -> Vec<&str> {
++        libs.iter().map(|l| l.name.as_str()).collect()
++    }
++
++    #[test]
++    fn the_same_library_from_loader_and_vanilla_is_listed_once() {
++        // NeoForge's list comes first, then vanilla's.
++        let merged = vec![
++            lib("org.apache.commons:commons-lang3:3.14.0"),
++            lib("cpw.mods:securejarhandler:3.0.8"),
++            lib("org.apache.commons:commons-lang3:3.14.0"),
++            lib("com.google.guava:guava:33.0.0-jre"),
++        ];
++        let got = unique_applicable_libraries(&merged);
++        assert_eq!(
++            names(&got),
++            vec![
++                "org.apache.commons:commons-lang3:3.14.0",
++                "cpw.mods:securejarhandler:3.0.8",
++                "com.google.guava:guava:33.0.0-jre",
++            ]
++        );
++    }
++
++    #[test]
++    fn the_loaders_version_wins_over_vanillas() {
++        let merged = vec![lib("org.ow2.asm:asm:9.7"), lib("org.ow2.asm:asm:9.6")];
++        assert_eq!(names(&unique_applicable_libraries(&merged)), vec!["org.ow2.asm:asm:9.7"]);
++    }
++
++    #[test]
++    fn natives_are_not_mistaken_for_the_main_jar() {
++        let libs = vec![
++            lib("org.lwjgl:lwjgl:3.3.3"),
++            lib("org.lwjgl:lwjgl:3.3.3:natives-linux"),
++            lib("org.lwjgl:lwjgl:3.3.3:natives-windows"),
++        ];
++        assert_eq!(unique_applicable_libraries(&libs).len(), 3);
++    }
++
++    #[test]
++    fn a_library_that_doesnt_apply_doesnt_hide_one_that_does() {
++        let skipped: Library = serde_json::from_value(json!({
++            "name": "x:y:1",
++            "rules": [{ "action": "allow", "os": { "name": "some-os-that-does-not-exist" } }]
++        }))
++        .unwrap();
++        let libs = vec![skipped, lib("x:y:2")];
++        assert_eq!(names(&unique_applicable_libraries(&libs)), vec!["x:y:2"]);
++    }
++
++    #[test]
++    fn repeated_paths_are_dropped_in_order() {
++        let paths = vec![
++            PathBuf::from("/a.jar"),
++            PathBuf::from("/b.jar"),
++            PathBuf::from("/a.jar"),
++        ];
++        assert_eq!(dedupe_paths(paths), vec![PathBuf::from("/a.jar"), PathBuf::from("/b.jar")]);
 +    }
 +}
-+
-+impl NoWindow for tokio::process::Command {
-+    fn no_window(&mut self) -> &mut Self {
-+        #[cfg(windows)]
-+        {
-+            self.creation_flags(CREATE_NO_WINDOW);
-+        }
-+        self
-+    }
-+}
-diff --git a/src-tauri/src/servers.rs b/src-tauri/src/servers.rs
-index c84a11c..bfaa7be 100644
---- a/src-tauri/src/servers.rs
-+++ b/src-tauri/src/servers.rs
-@@ -42,6 +42,7 @@ use uuid::Uuid;
- use crate::commands::AppState;
- use crate::db::app_data_dir;
- use crate::error::AppError;
-+use crate::proc_util::NoWindow;
- use crate::launch::java::DetectedJava;
- use crate::launch::loader_profile::{self, LoaderVersionOption};
- use crate::launch::{manifest, neoforge};
-@@ -690,7 +691,8 @@ async fn run_installer(
-         .current_dir(dir)
-         .stdin(Stdio::null())
-         .stdout(Stdio::piped())
--        .stderr(Stdio::piped());
-+        .stderr(Stdio::piped())
-+        .no_window();
-     let mut child = cmd.spawn()?;
- 
-     let tail = Arc::new(Mutex::new(Vec::<String>::new()));
-@@ -861,7 +863,8 @@ fn spawn_server(
-         .current_dir(&server.server_dir)
-         .stdin(Stdio::piped())
-         .stdout(Stdio::piped())
--        .stderr(Stdio::piped());
-+        .stderr(Stdio::piped())
-+        .no_window();
- 
-     let mut child = cmd.spawn()?;
-     let pid = child.id().unwrap_or(0);
